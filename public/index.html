@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ILTA API Tester</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <button id="col-toggle-btn" onclick="toggleCollections()" title="Toggle Collections">&#128193;</button>
+      <h1><span class="logo">&#9881;</span> ILTA API Tester</h1>
+      <div class="header-info">Postman-like tool for testing APIs</div>
+      <div class="header-actions">
+        <button id="export-btn" onclick="exportData()" title="Export all data (JSON)">Export</button>
+        <button id="import-btn" onclick="document.getElementById('import-file').click()" title="Import data from JSON">Import</button>
+        <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(event)">
+        <button id="copy-html-btn" onclick="copyHTML()" title="Copy entire layout as HTML">Copy HTML</button>
+      </div>
+    </header>
+
+    <div id="history-bar">
+      <span>History</span>
+      <div id="history-list"></div>
+    </div>
+
+    <main>
+      <div id="col-sidebar" class="col-sidebar">
+        <div class="col-header">
+          <span>Collections</span>
+          <button class="col-new-btn" onclick="createCollection()" title="New Collection">+</button>
+        </div>
+        <div id="col-list" class="col-list"></div>
+      </div>
+
+      <div id="request-panel">
+        <div class="request-row">
+          <select id="method-select">
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+            <option value="HEAD">HEAD</option>
+            <option value="OPTIONS">OPTIONS</option>
+          </select>
+          <div class="hl-wrap hl-wrap-input">
+            <div class="hl-bg" id="url-bg" aria-hidden="true"></div>
+            <input type="text" id="url-input" class="hl-field" placeholder="https://api.example.com/endpoint" spellcheck="false" autocomplete="off">
+          </div>
+          <button id="save-btn" onclick="saveToCollection()" title="Save to collection">&#128190;</button>
+          <button id="send-btn">&#9654; Send</button>
+        </div>
+
+        <div id="params-area">
+          <div class="section-header" onclick="toggleSection('params-body')">
+            <span>&#9660; Query Params</span>
+          </div>
+          <div id="params-body" class="section-body">
+            <div id="params-list"></div>
+            <button class="add-row-btn" onclick="addParamRow('','',true); saveState()">+ Add Param</button>
+          </div>
+        </div>
+
+        <div id="headers-area">
+          <div class="section-header" onclick="toggleSection('headers-body')">
+            <span>&#9660; Headers</span>
+          </div>
+          <div id="headers-body" class="section-body">
+            <div id="headers-list"></div>
+            <button class="add-row-btn" onclick="addHeaderRow('','',true); saveState()">+ Add Header</button>
+          </div>
+        </div>
+
+        <div id="variables-area">
+          <div class="section-header" onclick="toggleSection('variables-body')">
+            <span>&#9660; Variables</span>
+          </div>
+          <div id="variables-body" class="section-body">
+            <div id="variables-list"></div>
+            <button class="add-row-btn" onclick="addVariableRow('','',true); saveState()">+ Add Variable</button>
+            <div class="var-hint">Use <code>{{nama_variabel}}</code> in URL, headers, params, or body</div>
+          </div>
+        </div>
+
+        <div id="body-area">
+          <div class="section-header" onclick="toggleSection('body-body')">
+            <span>&#9660; Body</span>
+          </div>
+          <div id="body-body" class="section-body">
+            <select id="body-type">
+              <option value="none">none</option>
+              <option value="json">raw (JSON)</option>
+              <option value="form-data">form-data</option>
+              <option value="x-www-form-urlencoded">x-www-form-urlencoded</option>
+            </select>
+            <div id="body-editor">
+              <div class="hl-wrap hl-wrap-textarea">
+                <textarea id="raw-body" class="hl-field" placeholder='{"key": "value"}' spellcheck="false" disabled></textarea>
+                <div class="hl-bg" id="raw-body-bg" aria-hidden="true"></div>
+              </div>
+              <div id="form-body" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="response-panel">
+        <div id="response-meta">
+          <span id="response-status">Status: -</span>
+          <span id="response-time">Time: -</span>
+          <span id="response-size">Size: -</span>
+          <button id="copy-response-btn" onclick="copyResponse()">Copy</button>
+          <button id="clear-history-btn" onclick="clearHistory()">Clear History</button>
+        </div>
+        <div id="response-tabs">
+          <button class="tab active" data-tab="body-tab" onclick="switchTab('body-tab')">Body</button>
+          <button class="tab" data-tab="headers-tab" onclick="switchTab('headers-tab')">Headers</button>
+        </div>
+        <div id="body-tab" class="tab-content active">
+          <pre id="response-body">Response will appear here...</pre>
+        </div>
+        <div id="headers-tab" class="tab-content">
+          <pre id="response-headers">-</pre>
+        </div>
+        <div id="loading-spinner" style="display:none">Sending request...</div>
+      </div>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
