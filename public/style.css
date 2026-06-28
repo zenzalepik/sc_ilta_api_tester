@@ -55,6 +55,15 @@ main { display: flex; flex: 1; overflow: hidden; }
 .col-reqs { max-height: 0; overflow: hidden; transition: max-height 0.15s; }
 .col-reqs.open { max-height: 2000px; }
 
+/* Drag & Drop */
+.col-item[draggable], .col-req[draggable] { cursor: grab; }
+.col-item[draggable]:active, .col-req[draggable]:active { cursor: grabbing; }
+.col-item.dragging, .col-req.dragging { opacity: 0.4; }
+.col-item.drag-over, .col-req.drag-over { outline: 1px solid var(--accent); outline-offset: -1px; background: rgba(0,120,212,0.1); }
+.col-item.drag-over-request { outline: 2px dashed var(--success); outline-offset: -2px; background: rgba(78,201,176,0.08); }
+.drop-zone { height: 3px; border-radius: 2px; transition: height 0.1s; }
+.drop-zone-active { height: 4px; background: var(--accent); }
+
 .col-req { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 24px; border-radius: 3px; cursor: pointer; font-size: 11px; }
 .col-req:hover { background: #2a2a2a; }
 .col-req .req-method { font-weight: 700; font-size: 10px; width: 38px; }
@@ -175,6 +184,21 @@ main { display: flex; flex: 1; overflow: hidden; }
 #response-headers { padding: 12px; font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; margin: 0; }
 
 #loading-spinner { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--surface); padding: 20px 40px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; z-index: 100; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
+.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); z-index: 200; display: flex; align-items: center; justify-content: center; }
+.modal-box { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; width: 380px; max-width: 90vw; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+.modal-header { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+.modal-body { padding: 16px; }
+.modal-body label { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
+.modal-input, .modal-select { width: 100%; padding: 7px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 3px; font-size: 13px; margin-bottom: 12px; outline: none; }
+.modal-input:focus, .modal-select:focus { border-color: var(--accent); }
+.modal-new-col-btn { background: transparent; color: var(--accent); border: 1px dashed var(--border); padding: 4px 12px; border-radius: 3px; font-size: 11px; cursor: pointer; display: block; width: 100%; }
+.modal-new-col-btn:hover { background: rgba(0,120,212,0.1); border-color: var(--accent); }
+.modal-footer { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+.modal-btn { padding: 6px 20px; border-radius: 3px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; }
+.modal-btn-cancel { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+.modal-btn-cancel:hover { background: #333; }
+.modal-btn-save { background: var(--accent); color: #fff; }
+.modal-btn-save:hover { background: #1a8ae8; }
 
 .status-2xx { color: var(--success); }
 .status-3xx { color: var(--warning); }

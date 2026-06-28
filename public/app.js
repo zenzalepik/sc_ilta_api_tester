@@ -141,36 +141,70 @@ function loadRequestToUI(req) {
   saveState();
 }
 
-function saveToCollection() {
+function showSaveModal() {
   const cols = loadCollections();
+  const modal = document.getElementById('save-modal');
+  const colSelect = document.getElementById('save-col-select');
+  const nameInput = document.getElementById('save-req-name');
+
+  // auto-fill name from method + URL path
+  const method = document.getElementById('method-select').value;
+  const url = document.getElementById('url-input').value;
+  const path = url ? '/' + url.split('/').pop().split('?')[0] : '';
+  nameInput.value = (method + ' ' + path).trim();
+
+  colSelect.innerHTML = cols.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join('');
   if (!cols.length) {
-    const name = prompt('No collections yet. Create one first.\nCollection name:');
-    if (!name || !name.trim()) return;
-    cols.push({ id: uid(), name: name.trim(), requests: [] });
-    saveCollections(cols);
-    if (!document.getElementById('col-sidebar').classList.contains('open')) toggleCollections();
+    colSelect.innerHTML = '<option value="">-- no collections --</option>';
   }
 
-  const reqName = prompt('Save request as:');
-  if (!reqName || !reqName.trim()) return;
+  modal.style.display = 'flex';
+  setTimeout(() => nameInput.select(), 100);
+}
+
+function closeSaveModal() {
+  document.getElementById('save-modal').style.display = 'none';
+}
+
+function createCollectionFromModal() {
+  const name = prompt('New collection name:');
+  if (!name || !name.trim()) return;
+  const cols = loadCollections();
+  const col = { id: uid(), name: name.trim(), requests: [] };
+  cols.push(col);
+  saveCollections(cols);
+
+  const colSelect = document.getElementById('save-col-select');
+  colSelect.innerHTML += `<option value="${col.id}">${escHtml(col.name)}</option>`;
+  colSelect.value = col.id;
+
+  if (!document.getElementById('col-sidebar').classList.contains('open')) toggleCollections();
+}
+
+function confirmSave() {
+  const name = document.getElementById('save-req-name').value.trim();
+  if (!name) { alert('Please enter a request name'); return; }
+
+  const colId = document.getElementById('save-col-select').value;
+  if (!colId) { alert('Please select a collection'); return; }
+
+  const cols = loadCollections();
+  const col = cols.find(c => c.id === colId);
+  if (!col) { alert('Collection not found'); return; }
 
   const req = getCurrentRequest();
-  const entry = { id: uid(), name: reqName.trim(), savedAt: Date.now(), request: req };
+  const entry = { id: uid(), name, savedAt: Date.now(), request: req };
 
-  const colNames = cols.map((c, i) => `${i + 1}. ${c.name}`).join('\n');
-  const idx = parseInt(prompt(`Save to which collection?\n${colNames}\n\nEnter number (1-${cols.length}):`));
-  if (isNaN(idx) || idx < 1 || idx > cols.length) return;
-
-  const col = cols[idx - 1];
-  const existing = col.requests.findIndex(r => r.name === entry.name);
+  const existing = col.requests.findIndex(r => r.name === name);
   if (existing >= 0) {
-    if (!confirm(`"${entry.name}" already exists in "${col.name}". Overwrite?`)) return;
+    if (!confirm(`"${name}" already exists in "${col.name}". Overwrite?`)) return;
     col.requests[existing] = entry;
   } else {
     col.requests.push(entry);
   }
+
   saveCollections(cols);
-  alert(`Saved to "${col.name}"`);
+  closeSaveModal();
 }
 
 function deleteRequest(colId, reqId) {
@@ -195,8 +229,11 @@ function toggleCollections() {
 function renderCollections() {
   const cols = loadCollections();
   const container = document.getElementById('col-list');
-  container.innerHTML = cols.map(col => `
-    <div class="col-item">
+  container.innerHTML = cols.map((col, ci) => `
+    <div class="col-item" draggable="true"
+      data-drag-type="collection" data-col-id="${col.id}" data-col-idx="${ci}"
+      ondragstart="handleDragStart(event)" ondragend="handleDragEnd(event)"
+      ondragover="handleDragOver(event)" ondrop="handleDrop(event)">
       <div class="col-item-header" onclick="toggleColReqs('${col.id}')">
         <span class="col-arrow open">&#9654;</span>
         <span class="col-name">${escHtml(col.name)}</span>
@@ -207,16 +244,129 @@ function renderCollections() {
         </span>
       </div>
       <div class="col-reqs open" id="col-reqs-${col.id}">
-        ${col.requests.map(r => `
-          <div class="col-req" onclick="loadRequestToUI(${JSON.stringify(r.request).replace(/"/g, '&quot;')})">
+        ${col.requests.map((r, ri) => `
+          <div class="col-req" draggable="true"
+            data-drag-type="request" data-col-id="${col.id}" data-req-id="${r.id}" data-req-idx="${ri}"
+            ondragstart="handleDragStart(event)" ondragend="handleDragEnd(event)"
+            onclick="loadRequestToUI(${JSON.stringify(r.request).replace(/"/g, '&quot;')})">
             <span class="req-method" style="color:${methodColor(r.request.method)}">${r.request.method}</span>
             <span class="req-name">${escHtml(r.name)}</span>
             <button class="req-del" onclick="event.stopPropagation(); deleteRequest('${col.id}','${r.id}')" title="Delete">&#10005;</button>
           </div>
         `).join('')}
+        <div class="drop-zone" data-col-id="${col.id}" data-pos="end"
+          ondragover="handleDragOver(event)" ondrop="handleDrop(event)"></div>
       </div>
     </div>
   `).join('');
+}
+
+/* ========== Drag & Drop ========== */
+
+function handleDragStart(e) {
+  const el = e.target.closest('[data-drag-type]');
+  if (!el) return;
+  const data = {
+    type: el.dataset.dragType,
+    colId: el.dataset.colId,
+    reqId: el.dataset.reqId || '',
+    colIdx: parseInt(el.dataset.colIdx || '-1'),
+    reqIdx: parseInt(el.dataset.reqIdx || '-1'),
+  };
+  e.dataTransfer.setData('text/plain', JSON.stringify(data));
+  e.dataTransfer.effectAllowed = 'move';
+  el.classList.add('dragging');
+}
+
+function handleDragEnd(e) {
+  document.querySelectorAll('.dragging, .drag-over, .drag-over-request, .drop-zone-active').forEach(el => {
+    el.classList.remove('dragging', 'drag-over', 'drag-over-request', 'drop-zone-active');
+  });
+}
+
+function handleDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const raw = e.dataTransfer.getData('text/plain');
+  if (!raw) return;
+  const src = JSON.parse(raw);
+
+  const target = e.target.closest('.col-req, .col-item, .drop-zone');
+  if (!target) return;
+
+  // Highlight collection header differently when dropping a request vs collection
+  if (target.classList.contains('col-item')) {
+    if (src.type === 'request') target.classList.add('drag-over-request');
+    else if (src.type === 'collection') target.classList.add('drag-over');
+  } else {
+    target.classList.add('drag-over');
+  }
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+
+  const raw = e.dataTransfer.getData('text/plain');
+  if (!raw) return;
+  const src = JSON.parse(raw);
+
+  const dropTarget = e.target.closest('.col-item, .col-req, .drop-zone');
+  if (!dropTarget) return;
+
+  // Collection header: reorder collection or move request into collection
+  if (dropTarget.classList.contains('col-item')) {
+    if (src.type === 'collection') {
+      reorderCollection(src.colIdx, parseInt(dropTarget.dataset.colIdx));
+    } else if (src.type === 'request') {
+      moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, -1);
+    }
+    return;
+  }
+
+  // Drop zone at end of collection
+  if (dropTarget.classList.contains('drop-zone')) {
+    if (src.type === 'request') {
+      moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, -1);
+    }
+    return;
+  }
+
+  // Dropping on a request item
+  if (dropTarget.classList.contains('col-req')) {
+    if (src.type === 'request') {
+      moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, parseInt(dropTarget.dataset.reqIdx));
+    }
+    return;
+  }
+}
+
+function reorderCollection(fromIdx, toIdx) {
+  if (fromIdx === toIdx) return;
+  const cols = loadCollections();
+  const [moved] = cols.splice(fromIdx, 1);
+  cols.splice(toIdx, 0, moved);
+  saveCollections(cols);
+}
+
+function moveRequest(srcColId, reqId, destColId, destReqIdx) {
+  const cols = loadCollections();
+  const srcCol = cols.find(c => c.id === srcColId);
+  const destCol = cols.find(c => c.id === destColId);
+  if (!srcCol || !destCol) return;
+
+  const reqIdx = srcCol.requests.findIndex(r => r.id === reqId);
+  if (reqIdx === -1) return;
+  const [moved] = srcCol.requests.splice(reqIdx, 1);
+
+  if (destReqIdx < 0 || destReqIdx >= destCol.requests.length) {
+    destCol.requests.push(moved);
+  } else {
+    const insertAt = (srcColId === destColId && reqIdx < destReqIdx) ? destReqIdx : destReqIdx;
+    destCol.requests.splice(insertAt, 0, moved);
+  }
+
+  saveCollections(cols);
 }
 
 function methodColor(m) {
@@ -335,7 +485,7 @@ function setupEventListeners() {
   document.getElementById('url-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendRequest(); });
   document.getElementById('body-type').addEventListener('change', () => { toggleBodyType(); saveState(); });
   document.getElementById('method-select').addEventListener('change', () => { onMethodChange(); saveState(); });
-  document.getElementById('save-btn').addEventListener('click', saveToCollection);
+  document.getElementById('save-btn').addEventListener('click', showSaveModal);
 }
 
 function setupAutoSave() {
