@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ILTA API Tester</title>
+  <link rel="icon" href="favicon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -45,10 +46,12 @@
             <option value="HEAD">HEAD</option>
             <option value="OPTIONS">OPTIONS</option>
           </select>
-          <div class="hl-wrap hl-wrap-input">
-            <div class="hl-bg" id="url-bg" aria-hidden="true"></div>
-            <input type="text" id="url-input" class="hl-field" placeholder="https://api.example.com/endpoint" spellcheck="false" autocomplete="off">
+          <div style="flex:1;display:flex;flex-direction:column">
+            <input type="text" id="url-input" placeholder="https://api.example.com/endpoint" spellcheck="false" autocomplete="off">
+            <div id="url-preview" class="url-preview"></div>
           </div>
+          <button id="close-btn" onclick="closeRequest()" title="Tutup request">&#10005;</button>
+          <button id="perbarui-btn" onclick="perbaruiRequest()" title="Update saved request" disabled>Perbarui</button>
           <button id="save-btn" onclick="showSaveModal()" title="Save to collection">&#128190;</button>
           <button id="send-btn">&#9654; Send</button>
         </div>
@@ -73,13 +76,38 @@
           </div>
         </div>
 
+        <div id="auth-area">
+          <div class="section-header" onclick="toggleSection('auth-body')">
+            <span>&#9660; Auth</span>
+          </div>
+          <div id="auth-body" class="section-body">
+            <select id="auth-type" onchange="onAuthChange()">
+              <option value="none">No Auth</option>
+              <option value="bearer">Bearer Token</option>
+              <option value="basic">Basic Auth</option>
+              <option value="api-key">API Key</option>
+            </select>
+            <div id="auth-bearer" class="auth-group" style="display:none">
+              <input type="text" id="auth-token" class="auth-input" placeholder="Token" spellcheck="false" oninput="onAuthFieldChange()">
+            </div>
+            <div id="auth-basic" class="auth-group" style="display:none">
+              <input type="text" id="auth-username" class="auth-input" placeholder="Username" spellcheck="false" oninput="onAuthFieldChange()">
+              <input type="password" id="auth-password" class="auth-input" placeholder="Password" oninput="onAuthFieldChange()">
+            </div>
+            <div id="auth-apikey" class="auth-group" style="display:none">
+              <input type="text" id="auth-apikey-name" class="auth-input" placeholder="Header name (e.g. X-API-Key)" spellcheck="false" oninput="onAuthFieldChange()">
+              <input type="text" id="auth-apikey-value" class="auth-input" placeholder="Value" spellcheck="false" oninput="onAuthFieldChange()">
+            </div>
+          </div>
+        </div>
+
         <div id="variables-area">
           <div class="section-header" onclick="toggleSection('variables-body')">
-            <span>&#9660; Variables</span>
+            <span>&#9660; Variables <span class="var-badge">Global</span></span>
           </div>
           <div id="variables-body" class="section-body">
             <div id="variables-list"></div>
-            <button class="add-row-btn" onclick="addVariableRow('','',true); saveState()">+ Add Variable</button>
+            <button class="add-row-btn" onclick="addVariableRow('','',true); saveGlobalVars()">+ Add Variable</button>
             <div class="var-hint">Use <code>{{nama_variabel}}</code> in URL, headers, params, or body</div>
           </div>
         </div>
@@ -117,12 +145,16 @@
         <div id="response-tabs">
           <button class="tab active" data-tab="body-tab" onclick="switchTab('body-tab')">Body</button>
           <button class="tab" data-tab="headers-tab" onclick="switchTab('headers-tab')">Headers</button>
+          <button class="tab" data-tab="request-tab" onclick="switchTab('request-tab')">Request</button>
         </div>
         <div id="body-tab" class="tab-content active">
           <pre id="response-body">Response will appear here...</pre>
         </div>
         <div id="headers-tab" class="tab-content">
           <pre id="response-headers">-</pre>
+        </div>
+        <div id="request-tab" class="tab-content">
+          <pre id="request-log">-</pre>
         </div>
         <div id="loading-spinner" style="display:none">Sending request...</div>
       </div>

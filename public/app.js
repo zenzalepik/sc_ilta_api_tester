@@ -1,8 +1,10 @@
 const STORAGE_KEY = 'ilta_api_state';
 const COLL_KEY = 'ilta_api_collections';
 const SIDEBAR_KEY = 'ilta_api_sidebar';
+const GLOBAL_VARS_KEY = 'ilta_api_global_vars';
 
 let saveTimer = null;
+let lastSentRequest = null;
 
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
@@ -10,8 +12,10 @@ function getDefaultState() {
   return {
     method: 'GET', url: '', params: [],
     headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }],
-    variables: [], bodyType: 'none', rawBody: '',
+    bodyType: 'none', rawBody: '',
     formData: [], formEncoded: [], sections: {}, history: [],
+    authType: 'none', authToken: '', authUsername: '', authPassword: '',
+    authApiKeyName: '', authApiKeyValue: '',
   };
 }
 
@@ -26,7 +30,10 @@ function loadState() {
 function saveState() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(collectAllState())); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(collectAllState()));
+      saveGlobalVars();
+    } catch {}
   }, 150);
 }
 
@@ -38,12 +45,17 @@ function collectAllState() {
     url: document.getElementById('url-input').value,
     params: collectKVArr('#params-list'),
     headers: collectKVArr('#headers-list'),
-    variables: collectKVArr('#variables-list'),
     bodyType: document.getElementById('body-type').value,
     rawBody: document.getElementById('raw-body').value,
     formData: collectKVArr('#form-body'),
     formEncoded: collectKVArr('#form-encoded-body'),
     sections, history: getState().history,
+    authType: document.getElementById('auth-type').value,
+    authToken: document.getElementById('auth-token').value,
+    authUsername: document.getElementById('auth-username').value,
+    authPassword: document.getElementById('auth-password').value,
+    authApiKeyName: document.getElementById('auth-apikey-name').value,
+    authApiKeyValue: document.getElementById('auth-apikey-value').value,
   };
 }
 
@@ -52,6 +64,101 @@ function getState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw ? JSON.parse(raw) : getDefaultState();
   } catch { return getDefaultState(); }
+}
+
+/* ========== Global Variables ========== */
+
+function loadGlobalVars() {
+  try { return JSON.parse(localStorage.getItem(GLOBAL_VARS_KEY) || '[]'); } catch { return []; }
+}
+
+function saveGlobalVars() {
+  const vars = collectKVArr('#variables-list');
+  localStorage.setItem(GLOBAL_VARS_KEY, JSON.stringify(vars));
+}
+
+function renderGlobalVars() {
+  const container = document.getElementById('variables-list');
+  const vars = loadGlobalVars();
+  container.innerHTML = '';
+  vars.forEach(v => addKVRowTo('#variables-list', v.key, v.value, v.enabled));
+  if (vars.length === 0) addVariableRow('', '', true);
+}
+
+/* ========== Auth ========== */
+
+function onAuthChange() {
+  const type = document.getElementById('auth-type').value;
+  ['auth-bearer', 'auth-basic', 'auth-apikey'].forEach(id => {
+    document.getElementById(id).style.display = 'none';
+  });
+  if (type === 'bearer') document.getElementById('auth-bearer').style.display = 'flex';
+  else if (type === 'basic') document.getElementById('auth-basic').style.display = 'flex';
+  else if (type === 'api-key') document.getElementById('auth-apikey').style.display = 'flex';
+  applyAuthToHeaders();
+  saveState();
+}
+
+function getAuthHeader() {
+  const type = document.getElementById('auth-type').value;
+  if (type === 'bearer') {
+    const token = document.getElementById('auth-token').value;
+    if (token) return { key: 'Authorization', value: 'Bearer ' + token };
+  } else if (type === 'basic') {
+    const user = document.getElementById('auth-username').value;
+    const pass = document.getElementById('auth-password').value;
+    if (user && pass) return { key: 'Authorization', value: 'Basic ' + btoa(user + ':' + pass) };
+  } else if (type === 'api-key') {
+    const name = document.getElementById('auth-apikey-name').value;
+    const val = document.getElementById('auth-apikey-value').value;
+    if (name && val) return { key: name, value: val };
+  }
+  return null;
+}
+
+function onAuthFieldChange() {
+  applyAuthToHeaders();
+  saveState();
+}
+
+function applyAuthToHeaders() {
+  const type = document.getElementById('auth-type').value;
+  const list = document.getElementById('headers-list');
+
+  // Remove existing auto-auth header rows
+  list.querySelectorAll('.auth-header-row').forEach(el => el.remove());
+
+  if (type === 'bearer') {
+    const token = document.getElementById('auth-token').value;
+    if (token) {
+      const row = createKVRow('Authorization', 'Bearer ' + token, true);
+      row.classList.add('auth-header-row');
+      row.querySelector('.kv-key').style.color = 'var(--accent)';
+      row.querySelector('.remove-btn').remove();
+      list.prepend(row);
+    }
+  } else if (type === 'basic') {
+    const user = document.getElementById('auth-username').value;
+    const pass = document.getElementById('auth-password').value;
+    if (user && pass) {
+      const encoded = btoa(user + ':' + pass);
+      const row = createKVRow('Authorization', 'Basic ' + encoded, true);
+      row.classList.add('auth-header-row');
+      row.querySelector('.kv-key').style.color = 'var(--accent)';
+      row.querySelector('.remove-btn').remove();
+      list.prepend(row);
+    }
+  } else if (type === 'api-key') {
+    const name = document.getElementById('auth-apikey-name').value;
+    const val = document.getElementById('auth-apikey-value').value;
+    if (name && val) {
+      const row = createKVRow(name, val, true);
+      row.classList.add('auth-header-row');
+      row.querySelector('.kv-key').style.color = 'var(--accent)';
+      row.querySelector('.remove-btn').remove();
+      list.prepend(row);
+    }
+  }
 }
 
 /* ========== Collections ========== */
@@ -96,17 +203,41 @@ function getCurrentRequest() {
     url: document.getElementById('url-input').value,
     params: collectKVArr('#params-list'),
     headers: collectKVArr('#headers-list'),
-    variables: collectKVArr('#variables-list'),
     bodyType: document.getElementById('body-type').value,
     rawBody: document.getElementById('raw-body').value,
     formData: collectKVArr('#form-body'),
     formEncoded: collectKVArr('#form-encoded-body'),
+    authType: document.getElementById('auth-type').value,
+    authToken: document.getElementById('auth-token').value,
+    authUsername: document.getElementById('auth-username').value,
+    authPassword: document.getElementById('auth-password').value,
+    authApiKeyName: document.getElementById('auth-apikey-name').value,
+    authApiKeyValue: document.getElementById('auth-apikey-value').value,
   };
+}
+
+function mergeOldVariables(vars) {
+  if (!vars || !vars.length) return;
+  const globalVars = loadGlobalVars();
+  let changed = false;
+  vars.forEach(v => {
+    if (v.enabled && v.key && !globalVars.some(g => g.key === v.key)) {
+      globalVars.push(v);
+      changed = true;
+    }
+  });
+  if (changed) {
+    localStorage.setItem(GLOBAL_VARS_KEY, JSON.stringify(globalVars));
+    renderGlobalVars();
+  }
 }
 
 function loadRequestToUI(req) {
   document.getElementById('method-select').value = req.method;
   document.getElementById('url-input').value = req.url || '';
+  syncUrlPreview();
+
+  mergeOldVariables(req.variables);
 
   document.querySelectorAll('#params-list .kv-row').forEach(r => r.remove());
   (req.params || []).forEach(p => addParamRow(p.key, p.value, p.enabled));
@@ -119,8 +250,7 @@ function loadRequestToUI(req) {
     addHeaderRow('Content-Type', 'application/json', true);
   }
 
-  document.querySelectorAll('#variables-list .kv-row').forEach(r => r.remove());
-  (req.variables || []).forEach(v => addVariableRow(v.key, v.value, v.enabled));
+  // Variables are global — do NOT overwrite them
 
   document.getElementById('body-type').value = req.bodyType || 'none';
   document.getElementById('raw-body').value = req.rawBody || '';
@@ -135,7 +265,15 @@ function loadRequestToUI(req) {
     (req.formEncoded || []).forEach(f => addKVRowTo('#form-encoded-body', f.key, f.value, f.enabled));
   }
 
-  updateHighlight(document.getElementById('url-input'), 'url-bg');
+  // Restore auth
+  document.getElementById('auth-type').value = req.authType || 'none';
+  document.getElementById('auth-token').value = req.authToken || '';
+  document.getElementById('auth-username').value = req.authUsername || '';
+  document.getElementById('auth-password').value = req.authPassword || '';
+  document.getElementById('auth-apikey-name').value = req.authApiKeyName || '';
+  document.getElementById('auth-apikey-value').value = req.authApiKeyValue || '';
+  onAuthChange();
+
   updateHighlight(document.getElementById('raw-body'), 'raw-body-bg');
   onMethodChange();
   saveState();
@@ -147,16 +285,13 @@ function showSaveModal() {
   const colSelect = document.getElementById('save-col-select');
   const nameInput = document.getElementById('save-req-name');
 
-  // auto-fill name from method + URL path
   const method = document.getElementById('method-select').value;
   const url = document.getElementById('url-input').value;
   const path = url ? '/' + url.split('/').pop().split('?')[0] : '';
   nameInput.value = (method + ' ' + path).trim();
 
   colSelect.innerHTML = cols.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join('');
-  if (!cols.length) {
-    colSelect.innerHTML = '<option value="">-- no collections --</option>';
-  }
+  if (!cols.length) colSelect.innerHTML = '<option value="">-- no collections --</option>';
 
   modal.style.display = 'flex';
   setTimeout(() => nameInput.select(), 100);
@@ -173,28 +308,22 @@ function createCollectionFromModal() {
   const col = { id: uid(), name: name.trim(), requests: [] };
   cols.push(col);
   saveCollections(cols);
-
   const colSelect = document.getElementById('save-col-select');
   colSelect.innerHTML += `<option value="${col.id}">${escHtml(col.name)}</option>`;
   colSelect.value = col.id;
-
   if (!document.getElementById('col-sidebar').classList.contains('open')) toggleCollections();
 }
 
 function confirmSave() {
   const name = document.getElementById('save-req-name').value.trim();
   if (!name) { alert('Please enter a request name'); return; }
-
   const colId = document.getElementById('save-col-select').value;
   if (!colId) { alert('Please select a collection'); return; }
-
   const cols = loadCollections();
   const col = cols.find(c => c.id === colId);
   if (!col) { alert('Collection not found'); return; }
-
   const req = getCurrentRequest();
   const entry = { id: uid(), name, savedAt: Date.now(), request: req };
-
   const existing = col.requests.findIndex(r => r.name === name);
   if (existing >= 0) {
     if (!confirm(`"${name}" already exists in "${col.name}". Overwrite?`)) return;
@@ -202,9 +331,18 @@ function confirmSave() {
   } else {
     col.requests.push(entry);
   }
-
   saveCollections(cols);
   closeSaveModal();
+}
+
+function addRequestToCollection(colId) {
+  const name = prompt('Request name:');
+  if (!name || !name.trim()) return;
+  const cols = loadCollections();
+  const col = cols.find(c => c.id === colId);
+  if (!col) return;
+  col.requests.push({ id: uid(), name: name.trim(), savedAt: Date.now(), request: getCurrentRequest() });
+  saveCollections(cols);
 }
 
 function deleteRequest(colId, reqId) {
@@ -226,6 +364,28 @@ function toggleCollections() {
   localStorage.setItem(SIDEBAR_KEY, isOpen ? '1' : '0');
 }
 
+function updatePerbaruiButton() {
+  const btn = document.getElementById('perbarui-btn');
+  const method = document.getElementById('method-select').value;
+  const url = document.getElementById('url-input').value;
+  btn.disabled = !url || !loadCollections().some(c => c.requests.some(r => r.request.method === method && r.request.url === url));
+}
+
+function perbaruiRequest() {
+  const method = document.getElementById('method-select').value;
+  const url = document.getElementById('url-input').value;
+  const cols = loadCollections();
+  for (const col of cols) {
+    const idx = col.requests.findIndex(r => r.request.method === method && r.request.url === url);
+    if (idx >= 0) {
+      col.requests[idx].request = getCurrentRequest();
+      col.requests[idx].savedAt = Date.now();
+      saveCollections(cols);
+      return;
+    }
+  }
+}
+
 function renderCollections() {
   const cols = loadCollections();
   const container = document.getElementById('col-list');
@@ -239,6 +399,7 @@ function renderCollections() {
         <span class="col-name">${escHtml(col.name)}</span>
         <span class="col-count">(${col.requests.length})</span>
         <span class="col-actions">
+          <button class="col-act-btn" onclick="event.stopPropagation(); addRequestToCollection('${col.id}')" title="Buat Request">&#43;</button>
           <button class="col-act-btn" onclick="event.stopPropagation(); renameCollection('${col.id}')" title="Rename">&#9998;</button>
           <button class="col-act-btn" onclick="event.stopPropagation(); deleteCollection('${col.id}')" title="Delete">&#128465;</button>
         </span>
@@ -259,6 +420,7 @@ function renderCollections() {
       </div>
     </div>
   `).join('');
+  updatePerbaruiButton();
 }
 
 /* ========== Drag & Drop ========== */
@@ -267,11 +429,8 @@ function handleDragStart(e) {
   const el = e.target.closest('[data-drag-type]');
   if (!el) return;
   const data = {
-    type: el.dataset.dragType,
-    colId: el.dataset.colId,
-    reqId: el.dataset.reqId || '',
-    colIdx: parseInt(el.dataset.colIdx || '-1'),
-    reqIdx: parseInt(el.dataset.reqIdx || '-1'),
+    type: el.dataset.dragType, colId: el.dataset.colId, reqId: el.dataset.reqId || '',
+    colIdx: parseInt(el.dataset.colIdx || '-1'), reqIdx: parseInt(el.dataset.reqIdx || '-1'),
   };
   e.dataTransfer.setData('text/plain', JSON.stringify(data));
   e.dataTransfer.effectAllowed = 'move';
@@ -290,11 +449,8 @@ function handleDragOver(e) {
   const raw = e.dataTransfer.getData('text/plain');
   if (!raw) return;
   const src = JSON.parse(raw);
-
   const target = e.target.closest('.col-req, .col-item, .drop-zone');
   if (!target) return;
-
-  // Highlight collection header differently when dropping a request vs collection
   if (target.classList.contains('col-item')) {
     if (src.type === 'request') target.classList.add('drag-over-request');
     else if (src.type === 'collection') target.classList.add('drag-over');
@@ -306,37 +462,22 @@ function handleDragOver(e) {
 function handleDrop(e) {
   e.preventDefault();
   document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
-
   const raw = e.dataTransfer.getData('text/plain');
   if (!raw) return;
   const src = JSON.parse(raw);
-
   const dropTarget = e.target.closest('.col-item, .col-req, .drop-zone');
   if (!dropTarget) return;
-
-  // Collection header: reorder collection or move request into collection
   if (dropTarget.classList.contains('col-item')) {
-    if (src.type === 'collection') {
-      reorderCollection(src.colIdx, parseInt(dropTarget.dataset.colIdx));
-    } else if (src.type === 'request') {
-      moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, -1);
-    }
+    if (src.type === 'collection') reorderCollection(src.colIdx, parseInt(dropTarget.dataset.colIdx));
+    else if (src.type === 'request') moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, -1);
     return;
   }
-
-  // Drop zone at end of collection
   if (dropTarget.classList.contains('drop-zone')) {
-    if (src.type === 'request') {
-      moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, -1);
-    }
+    if (src.type === 'request') moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, -1);
     return;
   }
-
-  // Dropping on a request item
   if (dropTarget.classList.contains('col-req')) {
-    if (src.type === 'request') {
-      moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, parseInt(dropTarget.dataset.reqIdx));
-    }
+    if (src.type === 'request') moveRequest(src.colId, src.reqId, dropTarget.dataset.colId, parseInt(dropTarget.dataset.reqIdx));
     return;
   }
 }
@@ -354,18 +495,14 @@ function moveRequest(srcColId, reqId, destColId, destReqIdx) {
   const srcCol = cols.find(c => c.id === srcColId);
   const destCol = cols.find(c => c.id === destColId);
   if (!srcCol || !destCol) return;
-
   const reqIdx = srcCol.requests.findIndex(r => r.id === reqId);
   if (reqIdx === -1) return;
   const [moved] = srcCol.requests.splice(reqIdx, 1);
-
   if (destReqIdx < 0 || destReqIdx >= destCol.requests.length) {
     destCol.requests.push(moved);
   } else {
-    const insertAt = (srcColId === destColId && reqIdx < destReqIdx) ? destReqIdx : destReqIdx;
-    destCol.requests.splice(insertAt, 0, moved);
+    destCol.requests.splice(destReqIdx, 0, moved);
   }
-
   saveCollections(cols);
 }
 
@@ -385,6 +522,8 @@ function toggleColReqs(colId) {
 /* ========== Init ========== */
 
 function init() {
+  importAllCollectionVars();
+  renderGlobalVars();
   restoreState();
   renderHistory();
   renderCollections();
@@ -392,6 +531,28 @@ function init() {
   setupEventListeners();
   setupAutoSave();
   restoreSidebar();
+  updatePerbaruiButton();
+}
+
+function importAllCollectionVars() {
+  const cols = loadCollections();
+  const globalVars = loadGlobalVars();
+  let changed = false;
+  cols.forEach(col => {
+    col.requests.forEach(req => {
+      if (req.request && req.request.variables) {
+        req.request.variables.forEach(v => {
+          if (v.enabled && v.key && !globalVars.some(g => g.key === v.key)) {
+            globalVars.push({ key: v.key, value: v.value, enabled: true });
+            changed = true;
+          }
+        });
+      }
+    });
+  });
+  if (changed) {
+    localStorage.setItem(GLOBAL_VARS_KEY, JSON.stringify(globalVars));
+  }
 }
 
 function restoreSidebar() {
@@ -405,9 +566,9 @@ function restoreState() {
   const s = loadState();
   document.getElementById('method-select').value = s.method;
   document.getElementById('url-input').value = s.url;
+  syncUrlPreview();
   document.getElementById('body-type').value = s.bodyType;
   document.getElementById('raw-body').value = s.rawBody || '';
-  updateHighlight(document.getElementById('url-input'), 'url-bg');
   updateHighlight(document.getElementById('raw-body'), 'raw-body-bg');
 
   s.params.forEach(p => addParamRow(p.key, p.value, p.enabled));
@@ -418,8 +579,6 @@ function restoreState() {
   } else {
     s.headers.forEach(h => addHeaderRow(h.key, h.value, h.enabled));
   }
-
-  s.variables.forEach(v => addVariableRow(v.key, v.value, v.enabled));
 
   if (s.bodyType === 'form-data') {
     toggleBodyType();
@@ -433,6 +592,14 @@ function restoreState() {
     if (s.formEncoded.length === 0) addKVRowTo('#form-encoded-body', '', '', true);
   }
 
+  // Restore auth
+  document.getElementById('auth-type').value = s.authType || 'none';
+  document.getElementById('auth-token').value = s.authToken || '';
+  document.getElementById('auth-username').value = s.authUsername || '';
+  document.getElementById('auth-password').value = s.authPassword || '';
+  document.getElementById('auth-apikey-name').value = s.authApiKeyName || '';
+  document.getElementById('auth-apikey-value').value = s.authApiKeyValue || '';
+
   if (s.sections) {
     Object.entries(s.sections).forEach(([id, visible]) => {
       const el = document.getElementById(id);
@@ -445,6 +612,7 @@ function restoreState() {
   }
 
   onMethodChange();
+  onAuthChange();
 }
 
 function highlightVarPatterns(text) {
@@ -460,13 +628,7 @@ function updateHighlight(inputEl, bgId) {
 }
 
 function setupHighlighting() {
-  const urlInput = document.getElementById('url-input');
   const bodyTA = document.getElementById('raw-body');
-
-  function syncUrlHL() { updateHighlight(urlInput, 'url-bg'); }
-  urlInput.addEventListener('input', syncUrlHL);
-  syncUrlHL();
-
   function syncBodyHL() {
     updateHighlight(bodyTA, 'raw-body-bg');
     const bg = document.getElementById('raw-body-bg');
@@ -483,9 +645,40 @@ function setupHighlighting() {
 function setupEventListeners() {
   document.getElementById('send-btn').addEventListener('click', sendRequest);
   document.getElementById('url-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendRequest(); });
+  document.getElementById('url-input').addEventListener('input', syncUrlPreview);
   document.getElementById('body-type').addEventListener('change', () => { toggleBodyType(); saveState(); });
   document.getElementById('method-select').addEventListener('change', () => { onMethodChange(); saveState(); });
   document.getElementById('save-btn').addEventListener('click', showSaveModal);
+}
+
+function closeRequest() {
+  document.getElementById('method-select').value = 'GET';
+  document.getElementById('url-input').value = '';
+  document.getElementById('raw-body').value = '';
+  document.getElementById('body-type').value = 'none';
+  document.getElementById('auth-type').value = 'none';
+  document.getElementById('auth-token').value = '';
+  document.getElementById('auth-username').value = '';
+  document.getElementById('auth-password').value = '';
+  document.getElementById('auth-apikey-name').value = '';
+  document.getElementById('auth-apikey-value').value = '';
+  document.querySelectorAll('#params-list .kv-row').forEach(r => r.remove());
+  document.querySelectorAll('#headers-list .kv-row').forEach(r => r.remove());
+  document.querySelectorAll('#form-body .kv-row').forEach(r => r.remove());
+  document.querySelectorAll('#form-encoded-body .kv-row').forEach(r => r.remove());
+  addParamRow('', '', false);
+  addHeaderRow('Content-Type', 'application/json', false);
+  toggleBodyType();
+  onAuthChange();
+  syncUrlPreview();
+  updatePerbaruiButton();
+  saveState();
+}
+
+function syncUrlPreview() {
+  const preview = document.getElementById('url-preview');
+  const val = document.getElementById('url-input').value;
+  preview.innerHTML = val ? highlightVarPatterns(val) : '';
 }
 
 function setupAutoSave() {
@@ -571,7 +764,7 @@ function collectKV(selector) {
     const cb = row.querySelector('.kv-checkbox');
     const key = row.querySelector('.kv-key').value.trim();
     const value = row.querySelector('.kv-value').value;
-    if (key && cb.checked) result[key] = value;
+    if (key && cb.checked && !row.classList.contains('auth-header-row')) result[key] = value;
   });
   return result;
 }
@@ -583,14 +776,16 @@ function collectKVArr(selector) {
     const cb = row.querySelector('.kv-checkbox');
     const key = row.querySelector('.kv-key').value.trim();
     const value = row.querySelector('.kv-value').value;
-    result.push({ key: key || '', value: value || '', enabled: cb ? cb.checked : true });
+    if (!row.classList.contains('auth-header-row')) {
+      result.push({ key: key || '', value: value || '', enabled: cb ? cb.checked : true });
+    }
   });
   return result;
 }
 
 function substituteVars(text) {
   if (!text) return text;
-  const vars = collectKVArr('#variables-list');
+  const vars = loadGlobalVars();
   let result = text;
   vars.forEach(v => {
     if (v.enabled && v.key) {
@@ -622,6 +817,12 @@ async function sendRequest() {
   const headers = {};
   Object.entries(rawHeaders).forEach(([k, v]) => { headers[substituteVars(k)] = substituteVars(String(v)); });
 
+  // Add auth header
+  const authHeader = getAuthHeader();
+  if (authHeader) {
+    headers[substituteVars(authHeader.key)] = substituteVars(authHeader.value);
+  }
+
   const bodyType = document.getElementById('body-type').value;
   let body = '';
   if (bodyType === 'json') {
@@ -639,7 +840,13 @@ async function sendRequest() {
     ).join('&');
   }
 
+  // Auto-set Content-Type for form bodies
+  if (bodyType === 'form-data' || bodyType === 'x-www-form-urlencoded') {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  }
+
   saveToHistory({ method, url, headers, body, bodyType, params });
+  lastSentRequest = { method, url, headers, body, bodyType, params };
 
   try {
     const proxyRes = await fetch('/proxy', {
@@ -680,6 +887,17 @@ function displayResponse(res) {
     bodyEl.textContent = res.data || '(empty response)';
   }
   headersEl.textContent = res.headers.map(h => `${h.key}: ${h.value}`).join('\n') || '(no headers)';
+
+  // Request log
+  const reqLog = document.getElementById('request-log');
+  if (lastSentRequest) {
+    const r = lastSentRequest;
+    const hdrStr = Object.entries(r.headers).map(([k, v]) => `${k}: ${v}`).join('\n');
+    reqLog.textContent = `${r.method} ${r.url}\n\n--- Headers ---\n${hdrStr || '(none)'}\n\n--- Body ---\n${r.body || '(empty)'}`;
+  } else {
+    reqLog.textContent = '-';
+  }
+
   switchTab('body-tab');
 }
 
@@ -721,7 +939,7 @@ function renderHistory() {
 function loadHistory(method, url) {
   document.getElementById('method-select').value = method;
   document.getElementById('url-input').value = url;
-  updateHighlight(document.getElementById('url-input'), 'url-bg');
+  syncUrlPreview();
   saveState();
 }
 
@@ -735,18 +953,18 @@ function clearHistory() {
 function exportData() {
   const data = {
     exportedAt: new Date().toISOString(),
-    version: 1,
+    version: 2,
     state: loadState(),
     collections: loadCollections(),
+    globalVars: loadGlobalVars(),
     sidebar: localStorage.getItem(SIDEBAR_KEY) || '0',
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
+  a.href = URL.createObjectURL(blob);
   a.download = `ilta_api_backup_${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(a.href);
 }
 
 function importData(event) {
@@ -759,6 +977,7 @@ function importData(event) {
       if (!data.state && !data.collections) { alert('Invalid backup file'); return; }
       if (data.state) localStorage.setItem(STORAGE_KEY, JSON.stringify(data.state));
       if (data.collections) localStorage.setItem(COLL_KEY, JSON.stringify(data.collections));
+      if (data.globalVars) localStorage.setItem(GLOBAL_VARS_KEY, JSON.stringify(data.globalVars));
       if (data.sidebar) localStorage.setItem(SIDEBAR_KEY, data.sidebar);
       alert('Import successful! Reloading...');
       location.reload();
@@ -769,7 +988,8 @@ function importData(event) {
 }
 
 function copyHTML() {
-  navigator.clipboard.writeText(generateHTML()).then(() => {
+  const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  navigator.clipboard.writeText(html).then(() => {
     const btn = document.getElementById('copy-html-btn');
     btn.textContent = 'Copied!';
     setTimeout(() => { btn.textContent = 'Copy HTML'; }, 2000);
@@ -781,7 +1001,7 @@ function generateHTML() {
   const url = document.getElementById('url-input').value;
   const params = collectKVArr('#params-list');
   const headers = collectKVArr('#headers-list');
-  const variables = collectKVArr('#variables-list');
+  const variables = loadGlobalVars();
   const bodyType = document.getElementById('body-type').value;
   const rawBody = document.getElementById('raw-body').value;
   const formData = collectKVArr('#form-body');
